@@ -285,7 +285,10 @@ export function snapshotStops(
   return stops.map((stop, index) => {
     const filament = byId.get(stop.filamentId);
     if (!filament) throw new Error(`Unknown filament on layer ${index + 1}`);
-    if (stop.endLayer > resolved.layerCount) {
+    let endLayer = stop.endLayer;
+    if (index === stops.length - 1 && endLayer > resolved.layerCount) {
+      endLayer = resolved.layerCount;
+    } else if (endLayer > resolved.layerCount) {
       throw new Error(`Filament ${index + 1} ends past the ${resolved.layerCount}-layer colour core`);
     }
     return {
@@ -295,8 +298,8 @@ export function snapshotStops(
       td: filament.td,
       type: (filament.type ?? 'PLA').trim() || 'PLA',
       brand: filament.brand ?? null,
-      endLayer: stop.endLayer,
-      depthMm: layerTopMm(stop.endLayer, profile),
+      endLayer,
+      depthMm: layerTopMm(endLayer, profile),
     };
   });
 }

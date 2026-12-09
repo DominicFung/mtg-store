@@ -1,6 +1,7 @@
 import { PNG } from 'pngjs';
 import JSZip from 'jszip';
 import {
+  clampStops,
   colorCoreLayerCount,
   formatDetails,
   formatSwapDepth,
@@ -82,6 +83,11 @@ export async function buildOrderZip(input: {
   if (input.faces.length !== 3) throw new Error('Three faces are required');
   const zip = new JSZip();
   const layerCount = colorCoreLayerCount(input.settings);
+  const endLayers = clampStops(input.stops.map((stop) => stop.endLayer), layerCount);
+  const stops: CoreStop[] = input.stops.map((stop, index) => ({
+    ...stop,
+    endLayer: endLayers[index] ?? layerCount,
+  }));
   const faces: Array<Record<string, unknown>> = [];
 
   for (const face of input.faces) {
@@ -96,7 +102,7 @@ export async function buildOrderZip(input: {
       imageWidth: face.width,
       imageHeight: face.height,
       settings: input.settings,
-      stops: input.stops,
+      stops,
       header: 'colour-core',
       maxTriangles: Number.POSITIVE_INFINITY,
     });
@@ -107,7 +113,8 @@ export async function buildOrderZip(input: {
       widthMm: fitted.widthMm,
       heightMm: fitted.heightMm,
       settings: input.settings,
-      stops: input.stops,
+      stops,
+      actualThicknessMm: mesh.actualDepthMm,
     }));
     const preview = fit(face.rgba, face.width, face.height, RECORD_EDGE);
     const blended = renderBlendedRgba({
@@ -116,7 +123,7 @@ export async function buildOrderZip(input: {
       height: preview.height,
       modelWidthMm: fitted.widthMm,
       modelHeightMm: fitted.heightMm,
-      stops: input.stops,
+      stops,
       settings: input.settings,
     });
     zip.file(`crop-${FACE_NAMES.indexOf(faceName) + 1}.png`, face.cropPng);
@@ -149,7 +156,7 @@ export async function buildOrderZip(input: {
 
   zip.file('filament-layers.json', JSON.stringify({
     note: 'One full-resolution colour-core STL per face. Customers do not receive this zip.',
-    luminance: 'BT.601 luminance, smoothed by one 3x3 at a 0.10 mm detail size (coarser grids keep that blur width), stretched from black to white, then shifted by brightnessAdjust and clamped. Heights run from min depth to the top of the colour core. The +X and +Y edges are a one-cell lip at layer height and the back is flat at Z 0.',
+    luminance: 'Each vertex samples the image at pixel centres. Channels are rounded to 8 bits and weighted 0.30 red, 0.55 green, 0.15 blue, stretched from the field minimum to its maximum, shifted by brightnessAdjust, and snapped to a layer top between min depth and the first layer top at or above max depth. The mesh origin is the minimum corner and the back is flat at Z 0.',
     transmission: {
       model: '0.05 ** ((thicknessMm / td) * density)',
       density: TRANSMISSION_DENSITY,
@@ -169,7 +176,7 @@ export async function buildOrderZip(input: {
       layerCount,
       triangleCap: null,
     },
-    stops: input.stops.map((stop, index) => ({
+    stops: stops.map((stop, index) => ({
       index,
       endLayer: stop.endLayer,
       depthMm: layerTopMm(stop.endLayer, input.settings),

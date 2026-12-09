@@ -3,10 +3,9 @@ import type { PrintSettings } from './printGeometry';
 
 /**
  * A nozzle profile is the print settings for one nozzle, stored so the shop
- * can change them without a deploy. `layerCount` is derived. `layersAtMaxDepth`
- * is the 1-based layer whose top meets Max Depth (the top slider on a
- * colour-core that stops on Max Depth). The mesh white point is one
- * layer higher, which is `layerCount`.
+ * can change them without a deploy. `layerCount` is the first layer whose
+ * top is at or above Max Depth, and the mesh white point before brightness
+ * adjust. `layersAtMaxDepth` is the layer nearest Max Depth.
  */
 export type NozzleProfile = LayerSettings & {
   id: string;

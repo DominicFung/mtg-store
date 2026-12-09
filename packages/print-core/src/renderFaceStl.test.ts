@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from '@jest/globals';
 import { PNG } from 'pngjs';
 import { meshTopMm } from './colourCore';
-import { readGray16Png } from './heightmapPng';
 import { rasterizeStlHeights, stlBounds } from './printGeometry';
 import { renderFaceMesh } from './renderFaceStl';
 import { settingsFromPrintDescription } from './printDescription';
@@ -15,7 +15,7 @@ const FACES = [
     name: 'right',
     description: 'right-1.txt',
     image: 'right-1.png',
-    heightmap: 'right.png',
+    parity: 'ex1-right-1-p02.u8.gz',
     widthMm: 94.8,
     heightMm: 105.5,
     cols: 948,
@@ -26,7 +26,7 @@ const FACES = [
     name: 'back',
     description: 'back-2.txt',
     image: 'back-2.png',
-    heightmap: 'back.png',
+    parity: 'ex2-back-2-p02.u8.gz',
     widthMm: 82.6,
     heightMm: 105.5,
     cols: 826,
@@ -37,7 +37,7 @@ const FACES = [
     name: 'left',
     description: 'left-3.txt',
     image: 'left-3.png',
-    heightmap: 'left.png',
+    parity: null,
     widthMm: 94.8,
     heightMm: 105.5,
     cols: 948,
@@ -72,12 +72,12 @@ describe('depth parameters', () => {
     const image = contrastPng();
     const atTwo = renderFaceMesh(image, parsed);
     const atTwoOhOne = renderFaceMesh(image, { ...parsed, maxDepth: 2.01 });
-    expect(atTwo.actualDepthMm).toBeCloseTo(1.97, 5);
-    expect(atTwoOhOne.actualDepthMm).toBeCloseTo(2.05, 5);
-    expect(stlBounds(atTwo.stl).max[2]).toBeCloseTo(1.97, 2);
-    expect(stlBounds(atTwoOhOne.stl).max[2]).toBeCloseTo(2.05, 2);
-    expect(meshTopMm(parsed)).toBeCloseTo(1.97, 5);
-    expect(meshTopMm({ ...parsed, maxDepth: 2.01 })).toBeCloseTo(2.05, 5);
+    expect(atTwo.actualDepthMm).toBeCloseTo(2.01, 5);
+    expect(atTwoOhOne.actualDepthMm).toBeCloseTo(2.01, 5);
+    expect(stlBounds(atTwo.stl).max[2]).toBeCloseTo(2.01, 2);
+    expect(stlBounds(atTwoOhOne.stl).max[2]).toBeCloseTo(2.01, 2);
+    expect(meshTopMm(parsed)).toBeCloseTo(2.01, 5);
+    expect(meshTopMm({ ...parsed, maxDepth: 2.01 })).toBeCloseTo(2.01, 5);
   });
 });
 
@@ -93,39 +93,36 @@ describe('STL from a print settings description', () => {
     expect(mesh.rows).toBe(face.rows);
     expect(mesh.triangles).toBe(face.triangles);
     expect(mesh.actualDepthMm).toBeCloseTo(meshTopMm(settings), 6);
-    expect(mesh.actualDepthMm).toBeCloseTo(1.97, 5);
-    expect(settings.stops.map((stop) => stop.endLayer)).toEqual([2, 5, 12, 17, 34, 38, 50]);
+    expect(mesh.actualDepthMm).toBeCloseTo(2.01, 5);
+    expect(settings.stops.map((stop) => stop.endLayer)).toEqual([2, 5, 12, 17, 34, 38, 49]);
     const bounds = stlBounds(mesh.stl);
+    expect(bounds.min[0]).toBeCloseTo(0, 3);
+    expect(bounds.min[1]).toBeCloseTo(0, 3);
     expect(bounds.min[2]).toBeCloseTo(0, 4);
-    expect(bounds.max[2]).toBeCloseTo(1.97, 3);
+    expect(bounds.max[2]).toBeCloseTo(2.01, 3);
     expect(bounds.max[0] - bounds.min[0]).toBeCloseTo(face.widthMm, 3);
     expect(bounds.max[1] - bounds.min[1]).toBeCloseTo(face.heightMm, 3);
+    if (!face.parity) return;
 
-    const referencePath = new URL(`fixtures/heightmaps/${face.heightmap}`, root);
-    if (!existsSync(referencePath)) {
-      console.log(`skipping ${face.name} heightmap comparison; ${referencePath.pathname} is absent`);
-      return;
-    }
-    const reference = readGray16Png(new Uint8Array(readFileSync(referencePath)));
-    expect(reference.width).toBe(face.cols);
-    expect(reference.height).toBe(face.rows);
+    const levels = gunzipSync(readFileSync(new URL(`fixtures/parity/${face.parity}`, root)));
+    const nx = mesh.cols + 1;
+    const ny = mesh.rows + 1;
+    expect(levels.length).toBe(nx * ny);
     const heights = rasterizeStlHeights(mesh.stl, mesh.cols, mesh.rows, mesh.widthMm, mesh.heightMm);
-    let absolute = 0;
-    let worst = 0;
-    let count = 0;
-    for (let y = 0; y < face.rows; y += 1) {
-      const j = face.rows - 1 - y;
-      for (let i = 0; i < face.cols; i += 1) {
-        const ours = heights[j * (face.cols + 1) + i];
-        const ref = reference.values[y * face.cols + i] / 1000;
-        const error = Math.abs(ours - ref);
-        absolute += error;
-        count += 1;
-        if (error > worst) worst = error;
+    let exact = 0;
+    let withinLayer = 0;
+    for (let j = 0; j < ny; j += 1) {
+      for (let i = 0; i < nx; i += 1) {
+        const ours = heights[j * nx + i];
+        const ourLevel = Math.round((ours - 0.25) / 0.04);
+        const refLevel = levels[j * nx + i];
+        const delta = Math.abs(ourLevel - refLevel);
+        if (delta === 0) exact += 1;
+        if (delta <= 1) withinLayer += 1;
       }
     }
-    const mean = absolute / count;
-    expect(mean).toBeLessThan(0.02);
-    expect(worst).toBeLessThan(0.4);
+    const exactRate = exact / levels.length;
+    expect(exactRate).toBeGreaterThanOrEqual(face.name === 'back' ? 0.99 : 0.988);
+    expect(withinLayer).toBe(levels.length);
   });
 });

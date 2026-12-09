@@ -1,0 +1,32 @@
+Project: ex1-right-1-p02.hfp
+
+Print at 100% infill with a layer height of 0.04mm with a base layer of 0.09mm
+
+
+ The Model is 94.8x105.45mm in size
+
+ You may print at higher layer heights below the Base Thickness of 0.25mm
+ The Max allowed Thickness is 2.01mm and the Actual Thickness is 2.00949mm
+
+
+	#000000 PETG JAYO Black  Transmission Distance: 0.3
+	#7d6556 PLA BambuLab Matte Dark Brown  Transmission Distance: 2
+	#000e5b PLA BambuLab Basic Blue  Transmission Distance: 4
+	#ae96d4 PLA BambuLab Matte Lilac Purple  Transmission Distance: 2
+	#e7ceb5 PLA BambuLab Basic Beige  Transmission Distance: 8
+	#ff81ba PLA Hatchbox Pink  Transmission Distance: 12
+	#ffffff PLA BambuLab Basic Jade White  Transmission Distance: 5
+This print uses 7 unique filaments
+
+
+!!!!  It appears you have mixed filament types.  Be certain this is what you want.  !!!!!
+
+
+Swap Instructions:
+	Start with Black
+	At layer #2 (0.13mm) swap to Dark Brown
+	At layer #5 (0.25mm) swap to Blue
+	At layer #12 (0.53mm) swap to Lilac Purple
+	At layer #17 (0.73mm) swap to Beige
+	At layer #34 (1.41mm) swap to Pink
+	At layer #38 (1.57mm) swap to Jade White for the rest.

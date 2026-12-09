@@ -46,11 +46,13 @@ test('the Urza 0.4 mm plate matches the colour-core lattice with smoothing 4 and
   assert.equal(mesh.triangles, meshTriangleCount(473, 526));
   nearly(mesh.widthMm, 94.6, 1e-6);
   nearly(mesh.heightMm, 105.2, 1e-6);
-  nearly(mesh.actualDepthMm, 2.08, 1e-6);
+  nearly(mesh.actualDepthMm, 2, 1e-4);
+  assert.equal(mesh.layerCount, 24);
   const decoded = decodeBinaryStl(mesh.stl);
   const bounds = triangleBounds(decoded);
+  nearly(bounds.min[0], 0, 1e-3);
   nearly(bounds.min[2], 0, 1e-4);
-  nearly(bounds.max[2], 2.08, 2e-3);
+  nearly(bounds.max[2], 2, 2e-3);
   assert.ok(bounds.max[2] < 2.2, 'border depth is not extruded');
 
   const referencePath = ['/tmp/urza/urza.stl', process.env.URZA_STL ?? ''].find((path) => path && existsSync(path));
@@ -96,8 +98,8 @@ function grid(bytes: Uint8Array, cols: number, rows: number, widthMm: number, he
       const x = view.getFloat32(offset, true);
       const y = view.getFloat32(offset + 4, true);
       const z = view.getFloat32(offset + 8, true);
-      const i = Math.round(((x + widthMm / 2) / widthMm) * cols);
-      const j = Math.round(((y + heightMm / 2) / heightMm) * rows);
+      const i = Math.round((x / widthMm) * cols);
+      const j = Math.round((y / heightMm) * rows);
       if (i < 0 || j < 0 || i > cols || j > rows) continue;
       const slot = j * (cols + 1) + i;
       if (z > values[slot]) values[slot] = z;

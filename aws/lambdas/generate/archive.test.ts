@@ -53,7 +53,7 @@ test('the generator zip is full resolution and uses the shared mesh', async () =
   assert.ok(zip.file('layered-3.png'));
   const manifest = JSON.parse(await zip.file('filament-layers.json')!.async('string')) as { print: { triangleCap: null; layerCount: number } };
   assert.equal(manifest.print.triangleCap, null);
-  assert.equal(manifest.print.layerCount, 50);
+  assert.equal(manifest.print.layerCount, 49);
   assert.equal(zip.file('lid-base.stl'), null);
 });
 

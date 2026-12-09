@@ -47,8 +47,12 @@ export type PrintDescription = {
   widthMm: number;
   heightMm: number;
   minDepthMm: number;
+  /**
+   * Maximum figure from the description. Older files print Max Depth.
+   * Newer files print Max allowed Thickness, the layer top at or above that depth.
+   */
   maxDepthMm: number;
-  /** Whole millimetres, as printed in the description. */
+  /** Thickness printed in the description. Older files use a whole number of millimetres. */
   actualDepthMm: number;
   filaments: ParsedFilament[];
   swaps: ParsedSwap[];
@@ -97,10 +101,14 @@ export function parsePrintDescription(text: string): PrintDescription {
     'layer heights',
   );
   const model = mustMatch(text, /The Model is\s*([0-9.]+)\s*x\s*([0-9.]+)\s*mm/i, 'a model size');
-  const minDepth = mustMatch(text, /Min Depth of\s*([0-9.]+)\s*mm/i, 'a minimum depth');
+  const minDepth = mustMatch(
+    text,
+    /(?:Min Depth|Base Thickness) of\s*([0-9.]+)\s*mm/i,
+    'a minimum depth',
+  );
   const depths = mustMatch(
     text,
-    /Max Depth is\s*([0-9.]+)\s*mm\s+and the Actual Depth is\s*([0-9.]+)\s*mm/i,
+    /(?:Max Depth is|Max allowed Thickness is)\s*([0-9.]+)\s*mm\s+and the Actual (?:Depth|Thickness) is\s*([0-9.]+)\s*mm/i,
     'maximum and actual depth',
   );
   const layerHeightMm = numberFrom(layers, 1, 'layer height');
@@ -115,7 +123,7 @@ export function parsePrintDescription(text: string): PrintDescription {
   const filamentLines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => /Transmission Distance:/i.test(line));
   if (filamentLines.length === 0) throw new Error('Print settings description has no filaments');
   const used = filamentLines.map((line) => {
-    const match = /^(.+?)\s+Transmission Distance:\s*([0-9.]+)\s*$/i.exec(line);
+    const match = /^(?:#[0-9a-fA-F]{6}\s+)?(.+?)\s+Transmission Distance:\s*([0-9.]+)\s*$/i.exec(line);
     if (!match) throw new Error(`Could not read filament line "${line}"`);
     const mapped = libraryFilament(match[1]);
     return { mapped, td: numberFrom(match, 2, 'transmission distance') };

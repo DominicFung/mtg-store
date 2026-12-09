@@ -1,12 +1,8 @@
 import {
   applyBrightness,
-  bilinear,
-  binomialSmooth,
   colorCoreLayerCount,
   heightForUnitLuminance,
-  luminanceFromRgba,
-  meshTopMm,
-  resolveSmoothPasses,
+  printTopMm,
   stretchToUnit,
   type CoreStop,
   type LayerSettings,
@@ -15,11 +11,12 @@ import {
 /**
  * One colour-core solid per deck-box face.
  *
- * The mesh is centred on the origin. X is width, Y is face height, Z is up,
- * and the top of the artwork is at maximum Y. The footprint is the crop size
- * rounded to the detail grid. Heights are continuous from Min Depth to the
- * top slider. The +X and +Y edges drop to one layer height, the back is a
- * flat fan at Z = 0, and the outer wall closes that lip.
+ * X is width, Y is face height, Z is up, and the top of the artwork is at
+ * maximum Y. The STL origin is the minimum corner. The footprint is the crop
+ * size rounded to the detail grid. Each vertex is one image sample, snapped
+ * to a layer top from Min Depth up to the first layer top at or above Max
+ * Depth. The back is a flat fan at Z = 0 with normals facing down, and the
+ * outer wall closes the perimeter.
  */
 
 export type PrintSettings = LayerSettings & {
@@ -253,7 +250,7 @@ export function stlBounds(bytes: Uint8Array): { min: Vec3; max: Vec3; count: num
   return { min, max, count };
 }
 
-/** Highest Z at each vertex of the centred plate. Missing samples stay negative infinity. */
+/** Highest Z at each vertex. The mesh origin is the minimum X/Y corner. Missing samples stay negative infinity. */
 export function rasterizeStlHeights(
   bytes: Uint8Array,
   cols: number,
@@ -274,8 +271,8 @@ export function rasterizeStlHeights(
       const x = view.getFloat32(offset, true);
       const y = view.getFloat32(offset + 4, true);
       const z = view.getFloat32(offset + 8, true);
-      const i = Math.round(((x + widthMm / 2) / widthMm) * cols);
-      const j = Math.round(((y + heightMm / 2) / heightMm) * rows);
+      const i = Math.round((x / widthMm) * cols);
+      const j = Math.round((y / heightMm) * rows);
       if (i < 0 || j < 0 || i > cols || j > rows) continue;
       const slot = j * (cols + 1) + i;
       if (z > values[slot]) values[slot] = z;
@@ -345,8 +342,9 @@ function writeNormal(view: DataView, offset: number, ax: number, ay: number, az:
 }
 
 /**
- * Solid colour core. The top is the heightfield, the +X/+Y lip included.
- * The back is one triangle per perimeter edge, fanned from the centre at Z = 0.
+ * Solid colour core. The top is the heightfield, including the far edges.
+ * The back is one triangle per perimeter edge, fanned from the plate centre
+ * at Z = 0, wound so the normal points down.
  */
 export function encodeHeightfieldStl(field: HeightField): Uint8Array {
   const { cols, rows, widthMm, heightMm, heights } = field;
@@ -363,8 +361,8 @@ export function encodeHeightfieldStl(field: HeightField): Uint8Array {
   bytes.set(new TextEncoder().encode(field.header ?? 'colour-core').subarray(0, 80), 0);
   view.setUint32(80, count, true);
   let offset = 84;
-  const xAt = (i: number) => -widthMm / 2 + (i / cols) * widthMm;
-  const yAt = (j: number) => -heightMm / 2 + (j / rows) * heightMm;
+  const xAt = (i: number) => (i / cols) * widthMm;
+  const yAt = (j: number) => (j / rows) * heightMm;
   const zAt = (i: number, j: number) => heights[j * (cols + 1) + i];
   const tri = (
     ax: number, ay: number, az: number,
@@ -430,11 +428,16 @@ export function encodeHeightfieldStl(field: HeightField): Uint8Array {
   for (let index = 0; index < loop.length; index += 1) {
     const [i0, j0] = loop[index];
     const [i1, j1] = loop[(index + 1) % loop.length];
-    tri(0, 0, 0, xAt(i1), yAt(j1), 0, xAt(i0), yAt(j0), 0);
+    tri(widthMm / 2, heightMm / 2, 0, xAt(i0), yAt(j0), 0, xAt(i1), yAt(j1), 0);
   }
   return bytes;
 }
 
+/**
+ * Map a per-cell luminance field onto vertices. The print mesh does not use
+ * this. `lipMm` still drops the +X and +Y edges for callers that want that
+ * older shape.
+ */
 export function buildVertexHeights(input: {
   cols: number;
   rows: number;
@@ -499,6 +502,68 @@ type PreparedHeights = {
   triangles: number;
 };
 
+function channelPlane(rgba: ArrayLike<number>, width: number, height: number, channel: number): Float32Array {
+  const out = new Float32Array(width * height);
+  for (let index = 0; index < out.length; index += 1) out[index] = rgba[index * 4 + channel];
+  return out;
+}
+
+/** Pixel-space bilinear, clamped at the edges. */
+function bilinearPx(src: Float32Array, width: number, height: number, px: number, py: number): number {
+  if (width <= 0 || height <= 0) return 0;
+  const x = Math.min(width - 1, Math.max(0, px));
+  const y = Math.min(height - 1, Math.max(0, py));
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const top = src[y0 * width + x0] * (1 - fx) + src[y0 * width + x1] * fx;
+  const bottom = src[y1 * width + x0] * (1 - fx) + src[y1 * width + x1] * fx;
+  return top * (1 - fy) + bottom * fy;
+}
+
+/**
+ * One luminance sample per mesh vertex. Each channel is resampled at pixel
+ * centres, rounded to 8 bits, then weighted 0.30 red / 0.55 green / 0.15 blue.
+ * Row 0 is minimum Y, which is the bottom of the image.
+ */
+function vertexLuminance(
+  rgba: ArrayLike<number>,
+  imageWidth: number,
+  imageHeight: number,
+  cols: number,
+  rows: number,
+): Float32Array {
+  const nx = cols + 1;
+  const ny = rows + 1;
+  const red = channelPlane(rgba, imageWidth, imageHeight, 0);
+  const green = channelPlane(rgba, imageWidth, imageHeight, 1);
+  const blue = channelPlane(rgba, imageWidth, imageHeight, 2);
+  const luma = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j += 1) {
+    const py = (1 - (j + 0.5) / ny) * imageHeight - 0.5;
+    for (let i = 0; i < nx; i += 1) {
+      const px = ((i + 0.5) / nx) * imageWidth - 0.5;
+      const r = Math.round(bilinearPx(red, imageWidth, imageHeight, px, py));
+      const g = Math.round(bilinearPx(green, imageWidth, imageHeight, px, py));
+      const b = Math.round(bilinearPx(blue, imageWidth, imageHeight, px, py));
+      luma[j * nx + i] = 0.3 * r + 0.55 * g + 0.15 * b;
+    }
+  }
+  return luma;
+}
+
+/** Nearest layer top, clamped to [min depth, print top]. */
+function snapToLayerTop(z: number, settings: PrintSettings, minDepth: number, top: number): number {
+  const step = settings.layerHeight;
+  if (!(step > 0)) return Math.min(top, Math.max(minDepth, z));
+  const snapped = settings.baseLayerHeight + Math.round((z - settings.baseLayerHeight) / step) * step;
+  const clamped = Math.min(top, Math.max(minDepth, snapped));
+  return Math.round(clamped * 1e5) / 1e5;
+}
+
 function prepareHeights(input: HeightInput): PreparedHeights {
   if (input.stops.length === 0) throw new Error('Choose at least one filament');
   const fitted = modelSizeForCrop(
@@ -508,32 +573,30 @@ function prepareHeights(input: HeightInput): PreparedHeights {
   );
   const size = clampToMaxWidth(fitted, input.settings.maxWidth);
   const grid = meshGrid(size.widthMm, size.heightMm, input.settings.detailSize, input.maxTriangles);
-  const raw = luminanceFromRgba(input.rgba, input.imageWidth, input.imageHeight);
   const { cols, rows } = grid;
-  const sampled = new Float32Array(cols * rows);
-  for (let j = 0; j < rows; j += 1) {
-    const imageV = 1 - (rows <= 1 ? 0 : j / (rows - 1));
-    for (let i = 0; i < cols; i += 1) {
-      const u = cols <= 1 ? 0 : i / (cols - 1);
-      sampled[j * cols + i] = bilinear(raw, input.imageWidth, input.imageHeight, u, imageV);
-    }
+  // Filament choice does not change the height. The brightest sample maps to
+  // the print top, then brightness adjust shifts that. Every vertex, including
+  // the far edges, keeps its own sample.
+  const shifted = applyBrightness(
+    stretchToUnit(vertexLuminance(input.rgba, input.imageWidth, input.imageHeight, cols, rows)),
+    input.settings.brightnessAdjust ?? 0,
+  );
+  const top = printTopMm(input.settings);
+  const minDepth = input.settings.minDepth;
+  const heights = new Float32Array(shifted.length);
+  let maxUnit = 0;
+  for (let index = 0; index < shifted.length; index += 1) {
+    const unit = shifted[index];
+    if (unit > maxUnit) maxUnit = unit;
+    heights[index] = snapToLayerTop(minDepth + unit * (top - minDepth), input.settings, minDepth, top);
   }
-  const passes = resolveSmoothPasses(input.settings.detailSize, input.smoothing ?? input.settings.smoothing);
-  let field: ArrayLike<number> = sampled;
-  for (let pass = 0; pass < passes; pass += 1) field = binomialSmooth(field, cols, rows);
-  // Filament choice does not change the height. White maps to the mesh top,
-  // then brightness adjust shifts that. The +X and +Y edges stay a lip.
-  const unit = applyBrightness(stretchToUnit(field), input.settings.brightnessAdjust ?? 0);
   const layerCount = colorCoreLayerCount(input.settings);
-  const actualDepthMm = meshTopMm(input.settings);
-  const heights = buildVertexHeights({
-    cols,
-    rows,
-    unit,
-    minDepth: input.settings.minDepth,
-    actualDepth: actualDepthMm,
-    lipMm: input.settings.layerHeight,
-  });
+  // Peak before the layer snap. With no brightness adjust the brightest
+  // vertex lands on the print top, which prints as 2.01 at 0.2 mm. The
+  // reference export's Actual Thickness is a few ten-thousandths lower
+  // (2.00949 and 2.00941 on the two checked faces), about 0.9997 of the
+  // way from min depth to that top.
+  const actualDepthMm = minDepth + maxUnit * (top - minDepth);
   return {
     cols,
     rows,
@@ -575,7 +638,7 @@ export type ReliefSurface = {
   heightMm: number;
   cols: number;
   rows: number;
-  /** STL space: X across the image, Y up, Z out. Centred on X and Y. */
+  /** STL space shifted so the plate is centred. The print file itself starts at the minimum corner. */
   positions: Float32Array;
   uvs: Float32Array;
   index: Uint32Array;
@@ -609,6 +672,7 @@ export function buildReliefSurface(input: HeightInput): ReliefSurface {
   const ys = axisIndexes(field.rows, stride);
   const positions = new Float32Array(xs.length * ys.length * 3);
   const uvs = new Float32Array(xs.length * ys.length * 2);
+  // The box preview translates by the plate centre, so this surface stays centred.
   const xAt = (i: number) => -field.widthMm / 2 + (i / field.cols) * field.widthMm;
   const yAt = (j: number) => -field.heightMm / 2 + (j / field.rows) * field.heightMm;
   let vertex = 0;
