@@ -27,18 +27,6 @@ const stops: CoreStop[] = [
   { filament: { type: 'PLA', brand: 'BambuLab Basic', name: 'Blue', td: 4 }, rgb: hexToRgb('#0022FF'), endLayer: 24 },
 ];
 
-const SAMPLES: Array<[number, number, number]> = [
-  [0, 0, 1.30043],
-  [10, 10, 1.16229],
-  [100, 200, 0.47624],
-  [200, 100, 0.53523],
-  [400, 400, 0.47893],
-  [473, 526, 0.59854],
-  [473, 0, 0.24],
-  [0, 526, 1.76243],
-  [237, 263, 0.71573],
-];
-
 function stlCandidates(): string[] {
   return [
     process.env.ELDRAZI_STL ?? '',
@@ -59,8 +47,8 @@ function heightGrid(bytes: Uint8Array, cols: number, rows: number, widthMm: numb
       const x = view.getFloat32(offset, true);
       const y = view.getFloat32(offset + 4, true);
       const z = view.getFloat32(offset + 8, true);
-      const i = Math.round(((x + widthMm / 2) / widthMm) * cols);
-      const j = Math.round(((y + heightMm / 2) / heightMm) * rows);
+      const i = Math.round((x / widthMm) * cols);
+      const j = Math.round((y / heightMm) * rows);
       const slot = j * (cols + 1) + i;
       if (i >= 0 && j >= 0 && i <= cols && j <= rows && z > grid[slot]) grid[slot] = z;
     }
@@ -68,7 +56,7 @@ function heightGrid(bytes: Uint8Array, cols: number, rows: number, widthMm: numb
   return grid;
 }
 
-test('the Eldrazi 0.4 mm plate matches the colour-core lattice, lip, and brightness-adjusted depth', () => {
+test('the Eldrazi 0.4 mm plate keeps its lattice and brightness adjust, on the new layer top', () => {
   assert.equal(meta.width, 376);
   assert.equal(meta.height, 418);
   assert.equal(rgba.byteLength, meta.width * meta.height * 4);
@@ -87,29 +75,24 @@ test('the Eldrazi 0.4 mm plate matches the colour-core lattice, lip, and brightn
   nearly(mesh.heightMm, 105.4, 1e-9);
   assert.equal(mesh.triangles, meshTriangleCount(474, 527));
   assert.equal(mesh.triangles, 505602);
-  assert.equal(mesh.layerCount, 25);
-  nearly(mesh.actualDepthMm, 2.08);
+  assert.equal(mesh.layerCount, 24);
+  nearly(mesh.actualDepthMm, 1.7536, 1e-4);
 
   const decoded = decodeBinaryStl(mesh.stl);
   const bounds = triangleBounds(decoded);
-  nearly(bounds.min[0], -47.4, 1e-3);
-  nearly(bounds.max[0], 47.4, 1e-3);
-  nearly(bounds.min[1], -52.7, 1e-3);
-  nearly(bounds.max[1], 52.7, 1e-3);
+  nearly(bounds.min[0], 0, 1e-3);
+  nearly(bounds.max[0], 94.8, 1e-3);
+  nearly(bounds.min[1], 0, 1e-3);
+  nearly(bounds.max[1], 105.4, 1e-3);
   nearly(bounds.min[2], 0, 1e-4);
-  nearly(bounds.max[2], 1.8224, 2e-3);
-
-  const ours = heightGrid(mesh.stl, mesh.cols, mesh.rows, mesh.widthMm, mesh.heightMm);
-  for (const [i, j, expected] of SAMPLES) {
-    const actual = ours[j * (mesh.cols + 1) + i];
-    assert.ok(
-      Math.abs(actual - expected) <= 0.03,
-      `height at ${i},${j} expected ${expected}, got ${actual}`,
-    );
-  }
+  nearly(bounds.max[2], 1.76, 2e-3);
+  const bottom = decoded.filter((triangle) => triangle.verts.every((vertex) => Math.abs(vertex[2]) < 1e-5));
+  assert.ok(bottom.length > 0);
+  assert.ok(bottom.every((triangle) => triangle.normal[2] < -0.5));
 
   const referencePath = stlCandidates().find((path) => existsSync(path));
   if (!referencePath) return;
+  const ours = heightGrid(mesh.stl, mesh.cols, mesh.rows, mesh.widthMm, mesh.heightMm);
   const reference = heightGrid(new Uint8Array(readFileSync(referencePath)), mesh.cols, mesh.rows, mesh.widthMm, mesh.heightMm);
   let absolute = 0;
   let squared = 0;

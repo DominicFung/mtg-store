@@ -39,7 +39,7 @@ test('a black-to-white plate gets a dark backing and a light top filament', () =
   });
   assert.equal(choice.ids[0], 'black');
   assert.equal(choice.ids[choice.ids.length - 1], 'white');
-  assert.equal(choice.endLayers[choice.endLayers.length - 1], 50);
+  assert.equal(choice.endLayers[choice.endLayers.length - 1], 49);
   assert.ok(choice.endLayers.every((layer, index) => index === 0 || layer > choice.endLayers[index - 1]));
 });
 
@@ -100,7 +100,7 @@ test('a blue plate with small yellow and orange accents keeps those hues, once e
     assert.ok(scores[index] + 1e-6 >= scores[index - 1], `order ${choice.ids.join(', ')}`);
   }
   assert.ok(choice.ids.indexOf('yellow') > choice.ids.indexOf('blue'));
-  assert.equal(choice.endLayers[choice.endLayers.length - 1], 50);
+  assert.equal(choice.endLayers[choice.endLayers.length - 1], 49);
 });
 
 test('edge extend widens a portrait crop to the three-face frame and does not invent a border mesh', () => {

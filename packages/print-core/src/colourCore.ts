@@ -102,15 +102,29 @@ export function layerTopMm(layer: number, settings: Pick<LayerSettings, 'baseLay
 }
 
 /**
- * Colour-core layer count. The layer whose top meets Max Depth, plus one so
- * Actual Depth can sit a layer above Max Depth (2.01 → layer 49, core → 50,
- * top 2.05 when the base is 0.09 and the step is 0.04).
+ * First layer whose top is at or above Max Depth. Layer 1 ends at the base
+ * height. 2 mm on a 0.09 mm base and a 0.04 mm step is layer 49 (2.01 mm).
+ * 2 mm on a 0.16 mm base and a 0.08 mm step is layer 24 (2.00 mm).
  */
-export function colorCoreLayerCount(settings: LayerSettings): number {
+export function printTopLayer(settings: LayerSettings): number {
   const step = mmToUm(settings.layerHeight);
   if (step <= 0) return 1;
-  const steps = Math.round((mmToUm(settings.maxDepth) - mmToUm(settings.baseLayerHeight)) / step);
-  return Math.max(1, steps + 2);
+  const rise = mmToUm(settings.maxDepth) - mmToUm(settings.baseLayerHeight);
+  const stepsAboveBase = Math.ceil(rise / step - 1e-9);
+  return Math.max(1, stepsAboveBase + 1);
+}
+
+/** Mesh white point before brightness adjust: the top of {@link printTopLayer}. */
+export function printTopMm(settings: LayerSettings): number {
+  return layerTopMm(printTopLayer(settings), settings);
+}
+
+/**
+ * Colour-core layer count. The top filament ends on this layer, the first
+ * layer top at or above Max Depth.
+ */
+export function colorCoreLayerCount(settings: LayerSettings): number {
+  return printTopLayer(settings);
 }
 
 /** 1-based layer with the highest top that is still within max depth. */
@@ -121,18 +135,9 @@ export function depthLimitedLayer(settings: LayerSettings): number {
   return Math.max(1, steps + 1);
 }
 
-/**
- * White point of the relief mesh.
- * When max depth lands on a layer top, the calibrated core keeps the extra
- * layer above it (2.01 mm → 2.05, and the 0.08 mm plates stay at 2.08).
- * When max depth falls between layer tops, the mesh stops on the last layer
- * that does not pass it. Max depth 2 mm with a 0.09 mm base and a 0.04 mm
- * step is layer 48, 1.97 mm.
- */
+/** White point of the relief mesh, before brightness adjust. */
 export function meshTopMm(settings: LayerSettings): number {
-  const limited = layerTopMm(depthLimitedLayer(settings), settings);
-  if (mmToUm(limited) + 1 < mmToUm(settings.maxDepth)) return limited;
-  return layerTopMm(colorCoreLayerCount(settings), settings);
+  return printTopMm(settings);
 }
 
 /** 1-based layer whose top is nearest to this depth. */
@@ -298,6 +303,23 @@ export function formatHueNumber(value: number, decimals = 2): string {
   return rounded.toFixed(decimals).replace(/\.?0+$/, '');
 }
 
+/**
+ * printf %g with 6 significant digits, for the Actual Thickness figure.
+ * Thicknesses here stay in the fixed-point range, so this does not switch
+ * to scientific notation.
+ */
+export function formatG6(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return '0';
+  const exponent = Math.floor(Math.log10(Math.abs(value)));
+  const fixed = value.toFixed(Math.max(0, 5 - exponent));
+  return fixed.includes('.') ? fixed.replace(/\.?0+$/, '') : fixed;
+}
+
+function rgbHex(rgb: Rgb): string {
+  const channel = (value: number) => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0');
+  return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`;
+}
+
 export function formatSwapDepth(layer: number, settings: Pick<LayerSettings, 'baseLayerHeight' | 'layerHeight'>): string {
   return (layerTopUm(layer, settings) / UM).toFixed(2);
 }
@@ -347,10 +369,24 @@ function mixedFilamentTypes(stops: readonly CoreStop[]): boolean {
   return types.size > 1;
 }
 
+function filamentDetailLine(stop: CoreStop): string {
+  const filament = stop.filament;
+  const parts = [filamentType(filament), (filament.brand ?? '').trim(), shortFilamentName(filament)]
+    .filter((part) => part.length > 0);
+  return `\t${rgbHex(stop.rgb)} ${parts.join(' ')}  Transmission Distance: ${formatHueNumber(filament.td, 4)}`;
+}
+
 /**
- * colour-core describe text. Project name is the only caller-chosen token.
- * Max Depth and Actual Depth are whole millimetres. Swap depths keep two
- * decimals. Transmission distances drop trailing zeros.
+ * Print settings description. Project name and the measured peak thickness
+ * are the caller-chosen tokens. Swap depths keep two decimals. Transmission
+ * distances drop trailing zeros.
+ *
+ * The reference export's Actual Thickness tracks the peak brightness, which
+ * on the checked 0.2 mm faces sits about 0.9997 of the way from min depth to
+ * the print top (2.00949 mm and 2.00941 mm) rather than on the print top
+ * itself (2.01 mm). Pass that peak as `actualThicknessMm`. The mesh stretches
+ * its own samples, so its peak is the print top unless brightness adjust
+ * pulls it down.
  */
 export function formatDetails(input: {
   projectName: string;
@@ -358,25 +394,31 @@ export function formatDetails(input: {
   heightMm: number;
   settings: LayerSettings;
   stops: readonly CoreStop[];
+  /** Highest mesh point before layer snapping. */
+  actualThicknessMm: number;
 }): string {
   const { settings, stops } = input;
   if (stops.length === 0) throw new Error('Choose at least one filament');
-  const actualDepth = layerTopMm(stops[stops.length - 1].endLayer, settings);
   const lines = [
     `Project: ${input.projectName}`,
+    '',
     `Print at 100% infill with a layer height of ${formatHueNumber(settings.layerHeight)}mm with a base layer of ${formatHueNumber(settings.baseLayerHeight)}mm`,
     '',
-    ` The Model is ${formatHueNumber(input.widthMm)}x${formatHueNumber(input.heightMm)}mm in size`,
-    ` You may print at higher layer heights below the Min Depth of ${formatHueNumber(settings.minDepth)}mm`,
-    ` The Max Depth is ${Math.round(settings.maxDepth)}mm and the Actual Depth is ${Math.round(actualDepth)}mm`,
     '',
-    'Filaments Used:',
-    ...stops.map((stop) => `\t${filamentUsedLine(stop.filament)}`),
+    ` The Model is ${formatHueNumber(input.widthMm)}x${formatHueNumber(input.heightMm)}mm in size`,
+    '',
+    ` You may print at higher layer heights below the Base Thickness of ${formatHueNumber(settings.minDepth)}mm`,
+    ` The Max allowed Thickness is ${formatHueNumber(printTopMm(settings))}mm and the Actual Thickness is ${formatG6(input.actualThicknessMm)}mm`,
+    '',
+    '',
+    ...stops.map((stop) => filamentDetailLine(stop)),
     `This print uses ${uniqueFilamentCount(stops)} unique filaments`,
+    '',
     '',
   ];
   if (mixedFilamentTypes(stops)) {
     lines.push('!!!!  It appears you have mixed filament types.  Be certain this is what you want.  !!!!!');
+    lines.push('');
     lines.push('');
   }
   lines.push('Swap Instructions:');

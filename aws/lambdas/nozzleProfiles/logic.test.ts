@@ -4,14 +4,14 @@ import { test } from 'node:test';
 import { LAUNCH_PROFILES } from '../../../packages/print-core/src/profiles';
 import { parseProfileInput, profileView, publicProfiles, SEEDED_PROFILES, toNozzleProfile } from './logic';
 
-test('the seeded 0.2 mm profile is the default 50-layer launch profile', () => {
+test('the seeded 0.2 mm profile is the default 49-layer launch profile', () => {
   const views = publicProfiles(SEEDED_PROFILES);
   assert.equal(views.length, 2);
   assert.equal(views[0].id, 'nozzle-0.2');
-  assert.equal(views[0].layerCount, 50);
+  assert.equal(views[0].layerCount, 49);
   assert.equal(views[0].isDefault, true);
   assert.equal(views[1].layersAtMaxDepth, 24);
-  assert.equal(views[1].layerCount, 25);
+  assert.equal(views[1].layerCount, 24);
   assert.equal(views[1].brightnessAdjust, -0.14);
   const seed = JSON.parse(readFileSync(new URL('../../seeds/nozzleProfiles.json', import.meta.url), 'utf8')) as Array<Record<string, unknown>>;
   assert.equal(seed.length, LAUNCH_PROFILES.length);

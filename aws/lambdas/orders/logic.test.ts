@@ -61,7 +61,7 @@ test('filament snapshots come from the catalogue, not the client', () => {
     { id: 'white', name: 'Jade White', hex: '#FFFFFF', td: 5, brand: 'BambuLab', type: 'PLA' },
   ], LAUNCH_PROFILES[0]);
   assert.equal(stops[0].td, 4);
-  assert.equal(stops[1].endLayer, 50);
+  assert.equal(stops[1].endLayer, 49);
   assert.throws(() => snapshotStops([{ filamentId: 'nope', endLayer: 10 }], [], LAUNCH_PROFILES[0]), /Unknown filament/);
 });
 

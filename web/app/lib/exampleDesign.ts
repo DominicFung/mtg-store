@@ -95,7 +95,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 export type ExampleId = 'pink-doggo' | 'red-dragon';
 
 export const DRAGON_BOX_FILAMENT_ID = 'elegoo-pla-black';
-/** Reference plates top out at 2.05 mm, which this mesh reaches when max depth is 2.01. */
+/** Max depth for this example. The mesh top is the first layer top at or above it. */
 export const DRAGON_MAX_DEPTH = 2.01;
 export const DRAGON_STITCHED = '/examples/red-dragon/stitched.png';
 export const DRAGON_FACES = [

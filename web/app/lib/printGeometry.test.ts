@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildFaceMesh,
-  buildVertexHeights,
   decodeBinaryStl,
   DEFAULT_PRINT_SETTINGS,
   encodeHeightfieldStl,
@@ -71,20 +70,24 @@ const brigidStops: CoreStop[] = [
 ];
 
 const FIRE_DETAILS = `Project: fire-case-3-right.hfp
+
 Print at 100% infill with a layer height of 0.04mm with a base layer of 0.09mm
 
- The Model is 94.67x105.45mm in size
- You may print at higher layer heights below the Min Depth of 0.25mm
- The Max Depth is 2mm and the Actual Depth is 2mm
 
-Filaments Used:
-	PLA BambuLab Basic Blue Transmission Distance: 4
-	PLA Jessie Premium Red Ice Transmission Distance: 8.6
-	PLA Hatchbox Pink Transmission Distance: 12
-	PLA BambuLab Basic Orange Transmission Distance: 7
-	PLA BambuLab Matte Lemon Yellow Transmission Distance: 4
-	PLA BambuLab Basic Jade White Transmission Distance: 5
+ The Model is 94.67x105.45mm in size
+
+ You may print at higher layer heights below the Base Thickness of 0.25mm
+ The Max allowed Thickness is 2.01mm and the Actual Thickness is 2.01mm
+
+
+	#1f4eae PLA BambuLab Basic Blue  Transmission Distance: 4
+	#e24b6a PLA Jessie Premium Red Ice  Transmission Distance: 8.6
+	#f48fb1 PLA Hatchbox Pink  Transmission Distance: 12
+	#f58220 PLA BambuLab Basic Orange  Transmission Distance: 7
+	#f5e642 PLA BambuLab Matte Lemon Yellow  Transmission Distance: 4
+	#f3f0e6 PLA BambuLab Basic Jade White  Transmission Distance: 5
 This print uses 6 unique filaments
+
 
 Swap Instructions:
 	Start with Blue
@@ -96,25 +99,30 @@ Swap Instructions:
 `;
 
 const BRIGID_DETAILS = `Project: brigid-case-2-back.hfp
+
 Print at 100% infill with a layer height of 0.04mm with a base layer of 0.09mm
 
- The Model is 82.44x105.45mm in size
- You may print at higher layer heights below the Min Depth of 0.25mm
- The Max Depth is 2mm and the Actual Depth is 2mm
 
-Filaments Used:
-	PLA BambuLab Basic Black Transmission Distance: 0.6
-	PLA Jessie Premium Green Ice Transmission Distance: 11
-	PLA Kexcelled Bluish Green Transmission Distance: 3
-	PLA BambuLab Matte Dark Brown Transmission Distance: 2
-	PLA Jessie Premium Red Ice Transmission Distance: 8.6
-	PLA Hatchbox Pink Transmission Distance: 12
-	PETG GEETECH Gray Transmission Distance: 3
-	PLA BambuLab Matte Ice Blue Transmission Distance: 3.5
-	PETG JAYO White Transmission Distance: 6
+ The Model is 82.44x105.45mm in size
+
+ You may print at higher layer heights below the Base Thickness of 0.25mm
+ The Max allowed Thickness is 2.01mm and the Actual Thickness is 2.01mm
+
+
+	#10100e PLA BambuLab Basic Black  Transmission Distance: 0.6
+	#04af76 PLA Jessie Premium Green Ice  Transmission Distance: 11
+	#365927 PLA Kexcelled Bluish Green  Transmission Distance: 3
+	#7d6556 PLA BambuLab Matte Dark Brown  Transmission Distance: 2
+	#862e26 PLA Jessie Premium Red Ice  Transmission Distance: 8.6
+	#ff81ba PLA Hatchbox Pink  Transmission Distance: 12
+	#bcbcbc PETG GEETECH Gray  Transmission Distance: 3
+	#8bd5ee PLA BambuLab Matte Ice Blue  Transmission Distance: 3.5
+	#ffffff PETG JAYO White  Transmission Distance: 6
 This print uses 9 unique filaments
 
+
 !!!!  It appears you have mixed filament types.  Be certain this is what you want.  !!!!!
+
 
 Swap Instructions:
 	Start with Black
@@ -149,20 +157,20 @@ test('brightness adjust pulls white down and leaves black on min depth', () => {
   nearly(shifted[0], 0, 1e-6);
   nearly(shifted[1], 0.36, 1e-6);
   nearly(shifted[2], 0.86, 1e-6);
-  const white = 0.24 + shifted[2] * (2.08 - 0.24);
-  nearly(white, 1.8224, 1e-4);
+  const white = 0.24 + shifted[2] * (2 - 0.24);
+  nearly(white, 1.7536, 1e-4);
 });
 
-test('the launch profiles derive 50 layers at 0.2 mm and layer 24 at max depth for 0.4 mm', () => {
+test('the launch profiles derive 49 layers at 0.2 mm and layer 24 at max depth for 0.4 mm', () => {
   const fine = resolveProfile(LAUNCH_PROFILES[0]);
   const coarse = resolveProfile(LAUNCH_PROFILES[1]);
-  assert.equal(fine.layerCount, 50);
+  assert.equal(fine.layerCount, 49);
   assert.equal(fine.layersAtMaxDepth, 49);
   assert.equal(fine.isDefault, true);
   assert.equal(coarse.layersAtMaxDepth, 24);
   assert.equal(layerTopMm(24, coarse), 2);
-  assert.equal(coarse.layerCount, 25);
-  nearly(coarse.coreTopMm, 2.08, 1e-6);
+  assert.equal(coarse.layerCount, 24);
+  nearly(coarse.coreTopMm, 2, 1e-6);
   assert.equal(coarse.brightnessAdjust, -0.14);
   const settings = profileToSettings(coarse);
   assert.equal(settings.detailSize, 0.2);
@@ -170,8 +178,8 @@ test('the launch profiles derive 50 layers at 0.2 mm and layer 24 at max depth f
   assert.equal(settings.height, 105.45);
 });
 
-test('the colour core is 50 layers and layer tops match the slider depths', () => {
-  assert.equal(colorCoreLayerCount(settings), 50);
+test('the colour core is 49 layers when max depth is 2.01 mm and layer tops match the slider depths', () => {
+  assert.equal(colorCoreLayerCount(settings), 49);
   assert.equal(layerTopMm(1, settings), 0.09);
   assert.equal(layerTopMm(4, settings), 0.21);
   assert.equal(layerTopMm(7, settings), 0.33);
@@ -185,6 +193,7 @@ test('the colour core is 50 layers and layer tops match the slider depths', () =
   assert.equal(layerTopMm(32, settings), 1.33);
   assert.equal(layerTopMm(35, settings), 1.45);
   assert.equal(layerTopMm(41, settings), 1.69);
+  assert.equal(layerTopMm(49, settings), 2.01);
   assert.equal(layerTopMm(50, settings), 2.05);
   assert.equal(layerForDepth(0.25, settings), 5);
   assert.equal(layerForDepth(2.01, settings), 49);
@@ -207,17 +216,19 @@ test('fire-case details.txt matches colour-core byte for byte', () => {
     heightMm: 105.45,
     settings,
     stops: fireStops,
+    actualThicknessMm: 2.01,
   });
   assert.equal(text, FIRE_DETAILS);
 });
 
-test('brigid-case details.txt matches colour-core byte for byte, including the mixed-type warning', () => {
+test('brigid-case details.txt matches the print settings layout, including the mixed-type warning', () => {
   const text = formatDetails({
     projectName: 'brigid-case-2-back.hfp',
     widthMm: 82.44,
     heightMm: 105.45,
     settings,
     stops: brigidStops,
+    actualThicknessMm: 2.01,
   });
   assert.equal(text, BRIGID_DETAILS);
 });
@@ -229,6 +240,7 @@ test('the project name is the only token that changes between the two plates', (
     heightMm: 105.45,
     settings,
     stops: fireStops,
+    actualThicknessMm: 2.01,
   });
   assert.equal(renamed, FIRE_DETAILS.replace('fire-case-3-right.hfp', 'custom-name.hfp'));
 });
@@ -241,9 +253,10 @@ test('catalogue product names shorten to the colour, and a missing type is PLA',
     widthMm: 10,
     heightMm: 10,
     settings,
-    stops: [{ filament: { name: 'Elegoo PLA Red', brand: 'Elegoo', td: 3.4 }, rgb: [1, 2, 3], endLayer: 50 }],
+    stops: [{ filament: { name: 'Elegoo PLA Red', brand: 'Elegoo', td: 3.4 }, rgb: [1, 2, 3], endLayer: 49 }],
+    actualThicknessMm: 2.01,
   });
-  assert.match(text, /PLA Elegoo Red Transmission Distance: 3\.4/);
+  assert.match(text, /#010203 PLA Elegoo Red  Transmission Distance: 3\.4/);
   assert.match(text, /Start with Red/);
   assert.doesNotMatch(text, /mixed filament types/);
 });
@@ -287,11 +300,11 @@ test('a bright pixel is a taller layer than a dark pixel, and both sit on a laye
   assert.ok(tops.some((top) => Math.abs(top - mid) < 1e-9));
 });
 
-test('max depth 2 mm on a 0.04 mm layer stops the mesh at 1.97', () => {
+test('max depth 2 mm stops on the first layer top at or above it', () => {
   const fine = { layerHeight: 0.04, baseLayerHeight: 0.09, minDepth: 0.25, maxDepth: 2 };
-  nearly(meshTopMm(fine), 1.97, 1e-6);
-  nearly(meshTopMm({ ...fine, maxDepth: 2.01 }), 2.05, 1e-6);
-  nearly(meshTopMm({ layerHeight: 0.08, baseLayerHeight: 0.16, minDepth: 0.24, maxDepth: 2 }), 2.08, 1e-6);
+  nearly(meshTopMm(fine), 2.01, 1e-6);
+  nearly(meshTopMm({ ...fine, maxDepth: 2.01 }), 2.01, 1e-6);
+  nearly(meshTopMm({ layerHeight: 0.08, baseLayerHeight: 0.16, minDepth: 0.24, maxDepth: 2 }), 2, 1e-6);
 });
 
 test('stops can be inserted, dragged, and removed without leaving the core', () => {
@@ -307,44 +320,31 @@ test('stops can be inserted, dragged, and removed without leaving the core', () 
   assert.equal(removed.length, moved.length - 1);
 });
 
-test('the STL matches colour-core structure: centred plate, flat back, lip on the positive edges', () => {
+test('the STL sits on the minimum corner and winds the back downward', () => {
   const cols = 4;
   const rows = 4;
-  const unit = new Float32Array([
-    0, 0, 0, 0,
-    0, 0, 0, 0,
-    1, 1, 1, 1,
-    1, 1, 1, 1,
-  ]);
-  const heights = buildVertexHeights({
-    cols,
-    rows,
-    unit,
-    minDepth: 0.25,
-    actualDepth: 2.05,
-    lipMm: 0.04,
-  });
+  const heights = new Float32Array((cols + 1) * (rows + 1));
+  for (let j = 0; j <= rows; j += 1) {
+    for (let i = 0; i <= cols; i += 1) heights[j * (cols + 1) + i] = j < 2 ? 0.25 : 2.01;
+  }
   nearly(heights[0], 0.25, 1e-5);
-  nearly(heights[3], 0.25, 1e-5);
-  nearly(heights[2 * 5 + 1], 2.05, 1e-5);
-  nearly(heights[3 * 5 + 1], 2.05, 1e-5);
-  nearly(heights[4], 0.04, 1e-6);
-  nearly(heights[heights.length - 1], 0.04, 1e-6);
+  nearly(heights[heights.length - 1], 2.01, 1e-5);
 
   const stl = encodeHeightfieldStl({ cols, rows, widthMm: 0.4, heightMm: 0.4, heights });
   assert.equal(stl.byteLength, 84 + meshTriangleCount(cols, rows) * 50);
   const triangles = decodeBinaryStl(stl);
   const bounds = triangleBounds(triangles);
-  nearly(bounds.min[0], -0.2);
-  nearly(bounds.max[0], 0.2);
-  nearly(bounds.min[1], -0.2);
-  nearly(bounds.max[1], 0.2);
+  nearly(bounds.min[0], 0);
+  nearly(bounds.max[0], 0.4);
+  nearly(bounds.min[1], 0);
+  nearly(bounds.max[1], 0.4);
   nearly(bounds.min[2], 0, 1e-5);
-  nearly(bounds.max[2], 2.05, 1e-4);
+  nearly(bounds.max[2], 2.01, 1e-4);
   assert.equal(pairedEdges(triangles), true);
   assert.ok(signedVolume(triangles) > 0, 'winding should face outward');
   const back = triangles.filter((triangle) => triangle.verts.every((vertex) => Math.abs(vertex[2]) < 1e-6));
   assert.equal(back.length, 2 * (cols + rows));
+  assert.ok(back.every((triangle) => triangle.normal[2] < -0.5), 'bottom faces point down');
 });
 
 test('detail size rounds the plate onto the 0.10 mm lattice colour-core exports', () => {
@@ -364,7 +364,7 @@ test('detail size rounds the plate onto the 0.10 mm lattice colour-core exports'
   assert.equal(capped.widthMm, 94.7);
 });
 
-test('a real-sized face mesh is centred, flat on the back, and stops at actual depth', () => {
+test('a real-sized face mesh starts at the corner, keeps the far edge, and stops at the print top', () => {
   const width = 32;
   const height = 36;
   const rgba = new Uint8ClampedArray(width * height * 4);
@@ -398,10 +398,16 @@ test('a real-sized face mesh is centred, flat on the back, and stops at actual d
   assert.equal(mesh.heightMm, plate.heightMm);
   const decoded = decodeBinaryStl(mesh.stl);
   const bounds = triangleBounds(decoded);
-  nearly(bounds.min[0], -plate.widthMm / 2, 0.02);
-  nearly(bounds.max[0], plate.widthMm / 2, 0.02);
+  nearly(bounds.min[0], 0, 0.02);
+  nearly(bounds.max[0], plate.widthMm, 0.02);
+  nearly(bounds.min[1], 0, 0.02);
+  nearly(bounds.max[1], plate.heightMm, 0.02);
   nearly(bounds.min[2], 0, 1e-4);
-  nearly(bounds.max[2], 1.97, 0.05);
+  nearly(bounds.max[2], 2.01, 0.05);
+  const edgeZ = decoded.flatMap((triangle) => triangle.verts
+    .filter((vertex) => Math.abs(vertex[0] - plate.widthMm) < 0.02)
+    .map((vertex) => vertex[2]));
+  assert.ok(edgeZ.some((z) => z > 0.5), 'the positive X edge keeps the height field');
   assert.equal(decoded.length, mesh.triangles);
   assert.ok(mesh.triangles <= 8_000);
 });
